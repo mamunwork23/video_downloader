@@ -17,7 +17,7 @@ try:
 except Exception as e:
     print("FFmpeg লোড করতে সমস্যা হয়েছে:", e)
 
-app = FastAPI(title="All-in-One Downloader")
+app = FastAPI(title="All-in-One Downloader Pro")
 
 # CORS পলিসি সচল করা
 app.add_middleware(
@@ -51,6 +51,34 @@ class DownloadRequest(BaseModel):
     format_id: str = None
     sub_lang: str = None
 
+# ফ্রন্টএন্ডের যেকোনো সাবটাইটেল টেক্সটকে স্ট্যান্ডার্ড ল্যাঙ্গুয়েজ কোডে রূপান্তর করার হেল্পার
+def clean_sub_lang(lang: str) -> str:
+    if not lang:
+        return "en"
+    lang = lang.lower().strip()
+    
+    # বাংলা ভাষার সব ভ্যারিয়েশন হ্যান্ডেল করা
+    if any(x in lang for x in ["bangla", "bengali", "bn", "বাংলা"]):
+        return "bn"
+    # ইংরেজি
+    if any(x in lang for x in ["english", "en", "ইংরেজি"]):
+        return "en"
+    # আরবি
+    if any(x in lang for x in ["arabic", "ar", "আরবি"]):
+        return "ar"
+    # হিন্দি
+    if any(x in lang for x in ["hindi", "hi", "হিন্দি"]):
+        return "hi"
+    
+    # ব্র্যাকেটের ভেতরের কোড বের করার চেষ্টা (যেমন: "English (en)" থেকে "en")
+    match = re.search(r'\(([^)]+)\)', lang)
+    if match:
+        inner = match.group(1).strip()
+        if len(inner) <= 3:
+            return inner
+            
+    return lang[:3].strip()
+
 # ফাইলের নাম থেকে নিষিদ্ধ ক্যারেক্টার পরিষ্কার করার উন্নত ফাংশন
 def sanitize_filename(filename: str) -> str:
     if not filename:
@@ -65,7 +93,7 @@ def sanitize_filename(filename: str) -> str:
     if not clean:
         return "downloaded_file"
         
-    # রেণ্ডার বা লিনাক্স সার্ভারের লিমিট এড়াতে সর্বোচ্চ ১২০ ক্যারেক্টার রাখা হলো
+    # উইন্ডোজ/লিনাক্স ফাইল সিস্টেমের লিমিট এড়াতে সর্বোচ্চ ১২০ ক্যারেক্টার রাখা হলো
     return clean[:120].strip()
 
 # ফাইলের সাইজ ফরমেট করার ফাংশন
@@ -80,7 +108,7 @@ def cleanup_file(filepath: str):
     try:
         if filepath and os.path.exists(filepath):
             os.remove(filepath)
-            print(f"সার্ভার থেকে ফাইল মুছে ফেলা হয়েছে: {filepath}")
+            print(f"সার্ভার থেকে টেম্পোরারি ফাইল মুছে ফেলা হয়েছে: {filepath}")
     except Exception as e:
         print(f"ফাইল মুছতে সমস্যা হয়েছে: {e}")
 
@@ -93,7 +121,7 @@ def get_ydl_opts(url: str, request_type: str = "info") -> dict:
         'quiet': True,
         'no_warnings': True,
         'geo_bypass': True,
-        'geo_bypass_country': 'ID',  # বিলিবিলির জিও-ব্লক এড়াতে সাহায্য করবে
+        'geo_bypass_country': 'ID',  # বিলিবিলি বা অন্যান্য রিজিওনাল ব্লক এড়াতে সাহায্য করবে
         'http_headers': {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Referer': referer,
@@ -101,12 +129,13 @@ def get_ydl_opts(url: str, request_type: str = "info") -> dict:
         }
     }
     
-    # Errno 22 এড়াতে সার্ভারে ফাইলটি ইউনিক ভিডিও আইডি দিয়ে সেভ হবে
+    # Errno 22 এড়াতে সার্ভারে ফাইলটি সবসময় ইউনিক আইডি দিয়ে সেভ হবে (টাইটেল দিয়ে নয়)
     if request_type == "download":
         opts['outtmpl'] = os.path.join(DOWNLOAD_DIR, '%(id)s.%(ext)s')
         
     if os.path.exists("cookies.txt"):
         opts['cookiefile'] = 'cookies.txt'
+        print("কুকিজ ফাইল লোড করা হয়েছে!")
         
     return opts
 
@@ -190,7 +219,7 @@ def download_media(request: DownloadRequest):
                 
                 file_name = None
                 for f in os.listdir(DOWNLOAD_DIR):
-                    if f.startswith(video_id) and not f.endswith(('.vtt', '.srt')):
+                    if f.startswith(video_id) and not f.endswith(('.vtt', '.srt', '.title')):
                         file_name = f
                         break
                 if not file_name:
@@ -218,12 +247,15 @@ def download_media(request: DownloadRequest):
         elif request.download_type == "subtitle":
             if not request.sub_lang:
                 raise Exception("দয়া করে সাবটাইটেলের ভাষা সিলেক্ট করুন!")
+            
+            # ড্রপডাউন থেকে আসা ল্যাঙ্গুয়েজ টেক্সটকে স্ট্যান্ডার্ড কোডে রূপান্তর
+            cleaned_lang = clean_sub_lang(request.sub_lang)
                 
             ydl_opts.update({
                 'skip_download': True,
                 'writesubtitles': True,
                 'writeautomaticsub': True,
-                'subtitleslangs': [request.sub_lang],
+                'subtitleslangs': [cleaned_lang],
             })
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(request.url, download=True)
@@ -236,7 +268,7 @@ def download_media(request: DownloadRequest):
                         break
                 
                 if not file_name:
-                    raise Exception("দুঃখিত, এই ভিডিওর জন্য নির্বাচিত ভাষার সাবটাইটেলটি নামানো সম্ভব হয়নি।")
+                    raise Exception(f"দুঃখিত, এই ভিডিওর জন্য '{cleaned_lang}' সাবটাইটেলটি নামানো সম্ভব হয়নি।")
         
         else:
             raise HTTPException(status_code=400, detail="Invalid download type")
