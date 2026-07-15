@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>প্রো ভিডিও ডাউনলোডার</title>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; text-align: center; padding: 20px; background-color: #f0f2f5; margin: 0; }
+        .card { background: white; padding: 25px; border-radius: 12px; max-width: 420px; margin: 20px auto; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { color: #1c2b46; margin-bottom: 20px; }
+        input, select { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+        button { background-color: #28a745; color: white; border: none; padding: 12px; border-radius: 8px; cursor: pointer; font-size: 16px; font-weight: bold; width: 100%; margin-top: 10px; }
+        button:hover { background-color: #218838; }
+        .dl-btn { display: block; background-color: #007bff; color: white; padding: 12px; border-radius: 8px; text-decoration: none; margin-top: 15px; font-weight: bold; word-break: break-all; }
+        #loader { display: none; color: #666; font-weight: bold; margin-top: 15px; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>🎬 ভিডিও ডাউনলোডার</h2>
+    <input type="text" id="videoUrl" placeholder="ইউটিউব / ফেসবুক / ইন্সটাগ্রাম লিংক দিন...">
+    
+    <label style="display:block; text-align:left; font-size:12px; margin-top:5px; color:#555;">সাবটাইটেল ভাষা (যদি থাকে):</label>
+    <select id="subLang">
+        <option value="bn">বাংলা (Bengali)</option>
+        <option value="en">ইংরেজি (English)</option>
+        <option value="hi">হিন্দি (Hindi)</option>
+    </select>
+
+    <button onclick="downloadVideo()">ডাউনলোড শুরু করুন</button>
+
+    <div id="loader">ব্যাকএন্ডে সাবটাইটেল ও ভিডিও প্রসেস হচ্ছে... অনুগ্রহ করে একটু অপেক্ষা করুন।</div>
+    <div id="result"></div>
+</div>
+
+<script>
+async function downloadVideo() {
+    const url = document.getElementById('videoUrl').value;
+    const lang = document.getElementById('subLang').value;
+    const resultDiv = document.getElementById('result');
+    const loader = document.getElementById('loader');
+    
+    if(!url) {
+        alert("অনুগ্রহ করে একটি ভিডিও লিংক দিন!");
+        return;
+    }
+
+    resultDiv.innerHTML = "";
+    loader.style.display = "block";
+
+    try {
+        const response = await fetch('/download', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: url, lang: lang })
+        });
+        
+        const data = await response.json();
+        loader.style.display = "none";
+        
+        if(data.success) {
+            const fileDownloadUrl = `/get-file/${encodeURIComponent(data.file_name)}`;
+            resultDiv.innerHTML = `
+                <h4 style="text-align:left; font-size: 14px; margin-top: 15px;">ভিডিও টাইটেল: ${data.title}</h4>
+                <a class="dl-btn" href="${fileDownloadUrl}" download>MP4 ভিডিও সেভ করুন</a>
+            `;
+        } else {
+            resultDiv.innerHTML = "<p style='color:red;'>ত্রুটি: ভিডিও প্রসেস করা যায়নি!</p>";
+        }
+    } catch (err) {
+        loader.style.display = "none";
+        resultDiv.innerHTML = "<p style='color:red;'>সার্ভারের সাথে সংযোগ করা যাচ্ছে না!</p>";
+    }
+}
+</script>
+
+</body>
+</html>
