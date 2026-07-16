@@ -9,7 +9,7 @@ from pydantic import BaseModel
 import yt_dlp
 import static_ffmpeg
 
-# FFmpeg অটোমেটিক সেটআপ (ভিডিও ও অডিও কনভারশনের জন্য)
+# FFmpeg অটোমেটিক সেটআপ
 try:
     print("FFmpeg চেক করা হচ্ছে...")
     static_ffmpeg.add_paths()
@@ -51,49 +51,35 @@ class DownloadRequest(BaseModel):
     format_id: str = None
     sub_lang: str = None
 
-# ফ্রন্টএন্ডের যেকোনো সাবটাইটেল টেক্সটকে স্ট্যান্ডার্ড ল্যাঙ্গুয়েজ কোডে রূপান্তর করার হেল্পার
+# ফ্রন্টএন্ডের সাবটাইটেল টেক্সটকে স্ট্যান্ডার্ড ল্যাঙ্গুয়েজ কোডে রূপান্তর করা
 def clean_sub_lang(lang: str) -> str:
     if not lang:
         return "en"
     lang = lang.lower().strip()
-    
-    # বাংলা ভাষার সব ভ্যারিয়েশন হ্যান্ডেল করা
     if any(x in lang for x in ["bangla", "bengali", "bn", "বাংলা"]):
         return "bn"
-    # ইংরেজি
     if any(x in lang for x in ["english", "en", "ইংরেজি"]):
         return "en"
-    # আরবি
     if any(x in lang for x in ["arabic", "ar", "আরবি"]):
         return "ar"
-    # হিন্দি
     if any(x in lang for x in ["hindi", "hi", "হিন্দি"]):
         return "hi"
     
-    # ব্র্যাকেটের ভেতরের কোড বের করার চেষ্টা (যেমন: "English (en)" থেকে "en")
     match = re.search(r'\(([^)]+)\)', lang)
     if match:
         inner = match.group(1).strip()
         if len(inner) <= 3:
             return inner
-            
     return lang[:3].strip()
 
-# ফাইলের নাম থেকে নিষিদ্ধ ক্যারেক্টার পরিষ্কার করার উন্নত ফাংশন
+# ফাইলের নাম থেকে নিষিদ্ধ ক্যারেক্টার পরিষ্কার করার ফাংশন
 def sanitize_filename(filename: str) -> str:
     if not filename:
         return "downloaded_file"
-    
-    # নিষিদ্ধ ক্যারেক্টারগুলোকে স্পেস দিয়ে পরিবর্তন করা হচ্ছে, যাতে আগের ও পরের সব লেখা বজায় থাকে
     clean = re.sub(r'[\\/*?:"<>|]', " ", filename)
-    
-    # অতিরিক্ত বা ডাবল স্পেস থাকলে তা একক স্পেসে রূপান্তর করা হচ্ছে
     clean = re.sub(r'\s+', " ", clean).strip()
-    
     if not clean:
         return "downloaded_file"
-        
-    # উইন্ডোজ/লিনাক্স ফাইল সিস্টেমের লিমিট এড়াতে সর্বোচ্চ ১২০ ক্যারেক্টার রাখা হলো
     return clean[:120].strip()
 
 # ফাইলের সাইজ ফরমেট করার ফাংশন
@@ -103,16 +89,16 @@ def format_size(bytes_size):
     mb = bytes_size / (1024 * 1024)
     return f"{mb:.1f} MB"
 
-# ডাউনলোড শেষে টেম্পোরারি ফাইল ডিলিট করার ব্যাকগ্রাউন্ড টাস্ক
+# ডাউনলোড শেষে ফাইল ডিলিট করার ব্যাকগ্রাউন্ড টাস্ক
 def cleanup_file(filepath: str):
     try:
         if filepath and os.path.exists(filepath):
             os.remove(filepath)
-            print(f"সার্ভার থেকে টেম্পোরারি ফাইল মুছে ফেলা হয়েছে: {filepath}")
+            print(f"সার্ভার থেকে ফাইল মুছে ফেলা হয়েছে: {filepath}")
     except Exception as e:
         print(f"ফাইল মুছতে সমস্যা হয়েছে: {e}")
 
-# Bilibili, FB, Insta, YT সবার জন্য ডাইনামিক রিকোয়েস্ট অপশন জেনারেটর
+# ইউটিউব বট ব্লক এবং বিলিবিলি জিও-ব্লক বাইপাস অপশন জেনারেটর
 def get_ydl_opts(url: str, request_type: str = "info") -> dict:
     is_bilibili = "bilibili" in url or "bilibili.tv" in url
     referer = "https://www.bilibili.tv/" if is_bilibili else "https://www.google.com/"
@@ -121,7 +107,14 @@ def get_ydl_opts(url: str, request_type: str = "info") -> dict:
         'quiet': True,
         'no_warnings': True,
         'geo_bypass': True,
-        'geo_bypass_country': 'ID',  # বিলিবিলি বা অন্যান্য রিজিওনাল ব্লক এড়াতে সাহায্য করবে
+        'geo_bypass_country': 'ID',
+        # ইউটিউবের 'Sign in to confirm you're not a bot' এড়াতে মোবাইল অ্যাপ ক্লায়েন্ট স্পুফিং
+        'extractor_args': {
+            'youtube': {
+                'player_client': ['android', 'ios'],
+                'skip': ['webpage']
+            }
+        },
         'http_headers': {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
             'Referer': referer,
@@ -129,13 +122,11 @@ def get_ydl_opts(url: str, request_type: str = "info") -> dict:
         }
     }
     
-    # Errno 22 এড়াতে সার্ভারে ফাইলটি সবসময় ইউনিক আইডি দিয়ে সেভ হবে (টাইটেল দিয়ে নয়)
     if request_type == "download":
         opts['outtmpl'] = os.path.join(DOWNLOAD_DIR, '%(id)s.%(ext)s')
         
     if os.path.exists("cookies.txt"):
         opts['cookiefile'] = 'cookies.txt'
-        print("কুকিজ ফাইল লোড করা হয়েছে!")
         
     return opts
 
@@ -147,7 +138,7 @@ def read_index():
             return f.read()
     return "<h1>index.html ফাইলটি পাওয়া যায়নি!</h1>"
 
-# ২. ভিডিওর ইনফরমেশন, সাইজ এবং সাবটাইটেল লিস্ট বের করার এন্ডপয়েন্ট
+# ২. ভিডিওর ইনফরমেশন বের করার এন্ডপয়েন্ট
 @app.post("/info")
 def get_video_info(request: InfoRequest):
     ydl_opts = get_ydl_opts(request.url, "info")
@@ -156,7 +147,7 @@ def get_video_info(request: InfoRequest):
         try:
             info = ydl.extract_info(request.url, download=False)
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"ভিডিও বিশ্লেষণ করা যায়নি: {str(e)}")
+            raise HTTPException(status_code=400, detail=f"ভিডিও विश्लेषण করা যায়নি: {str(e)}")
         
         best_audio_size = 0
         for f in info.get('formats', []):
@@ -248,9 +239,7 @@ def download_media(request: DownloadRequest):
             if not request.sub_lang:
                 raise Exception("দয়া করে সাবটাইটেলের ভাষা সিলেক্ট করুন!")
             
-            # ড্রপডাউন থেকে আসা ল্যাঙ্গুয়েজ টেক্সটকে স্ট্যান্ডার্ড কোডে রূপান্তর
             cleaned_lang = clean_sub_lang(request.sub_lang)
-                
             ydl_opts.update({
                 'skip_download': True,
                 'writesubtitles': True,
@@ -266,14 +255,13 @@ def download_media(request: DownloadRequest):
                     if file.startswith(video_id) and (file.endswith(".vtt") or file.endswith(".srt")):
                         file_name = file
                         break
-                
                 if not file_name:
-                    raise Exception(f"দুঃখিত, এই ভিডিওর জন্য '{cleaned_lang}' সাবটাইটেলটি নামানো সম্ভব হয়নি।")
+                    raise Exception(f"দুঃখিত, নির্বাচিত সাবটাইটেলটি নামানো সম্ভব হয়নি।")
         
         else:
             raise HTTPException(status_code=400, detail="Invalid download type")
 
-        # ৩.৪. সফল ডাউনলোড শেষে সাময়িকভাবে আসল টাইটেলটি একটি টেক্সট ফাইলে সেভ রাখা
+        # ৩.৪. আসল টাইটেলটি ব্যাকআপ রাখা
         actual_title = info.get('title', 'Downloaded_File')
         title_file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.title")
         try:
@@ -292,17 +280,14 @@ def download_media(request: DownloadRequest):
         print("ডাউনলোড এরর:", e)
         raise HTTPException(status_code=400, detail=str(e))
 
-# ৪. ফাইলটি সুন্দর বাংলা বা আসল নামে ব্রাউজারে ফিরিয়ে দেওয়ার এন্ডপয়েন্ট
+# ৪. ফাইলটি সুন্দর আসল নামে ব্রাউজারে ফিরিয়ে দেওয়ার এন্ডপয়েন্ট
 @app.get("/get-file/{file_name:path}")
 def get_file(file_name: str, title: str = "download", background_tasks: BackgroundTasks = None):
     file_path = os.path.join(DOWNLOAD_DIR, file_name)
     if os.path.exists(file_path):
         ext = file_name.split('.')[-1]
-        
-        # ফাইলের নামের মূল অংশ (ভিডিও আইডি) বের করা
         video_id = file_name.split('.')[0]
         
-        # সার্ভার থেকে সাময়িক .title ফাইলটি খুঁজে আসল নামটি উদ্ধার করা
         title_file_path = os.path.join(DOWNLOAD_DIR, f"{video_id}.title")
         original_title = None
         if os.path.exists(title_file_path):
@@ -312,17 +297,14 @@ def get_file(file_name: str, title: str = "download", background_tasks: Backgrou
             except Exception:
                 pass
         
-        # যদি কোনো কারণে .title ফাইলটি পাওয়া না যায়, তাহলে কুয়েরি প্যারামিটার বা আইডি ব্যবহার হবে
         if not original_title or original_title == "download":
             original_title = title if title != "download" else video_id
             
-        # আসল সুন্দর টাইটেলটি স্যানিটাইজ করে ফাইলের নাম হিসেবে সেট করা হচ্ছে
         safe_title = sanitize_filename(original_title)
         safe_download_name = f"{safe_title}.{ext}"
         
         if background_tasks:
             background_tasks.add_task(cleanup_file, file_path)
-            # ডাউনলোড শেষ হয়ে গেলে ব্যাকগ্রাউন্ডে সাময়িক .title ফাইলটিও মুছে দেওয়া হবে
             if os.path.exists(title_file_path):
                 background_tasks.add_task(cleanup_file, title_file_path)
             
